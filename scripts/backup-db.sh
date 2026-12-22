@@ -16,7 +16,8 @@ fi
 # Читаем значение из .env построчно (без source, чтобы спецсимволы в пароле не ломали скрипт)
 get() {
   local v
-  v="$(grep -E "^$1=" "$ENV_FILE" | head -n1 | cut -d= -f2- || true)"
+  # tr -d '\r' нужен для .env с windows-окончаниями строк (CRLF)
+  v="$(grep -E "^$1=" "$ENV_FILE" | head -n1 | cut -d= -f2- | tr -d '\r' || true)"
   v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
   printf '%s' "$v"
 }
