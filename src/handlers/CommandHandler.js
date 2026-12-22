@@ -23,11 +23,7 @@ class CommandHandler {
             if (await this.wishService.hasWishes(chatId)) {
                 return this.handleWishes(chatId, username, text, message);
             } else {
-                await this.bot.sendMessage(
-                    chatId,
-                    '🎄 Я помню, ты уже рассказал мне стишок!\n\n' +
-                    'Теперь расскажи мне свои желания. Напиши первое желание:'
-                );
+                await this.bot.sendMessage(chatId, Messages.POEM_REMEMBERED);
                 await this.wishService.setUserState(chatId, 'waiting_for_wish1');
                 return;
             }
@@ -36,7 +32,7 @@ class CommandHandler {
         await this.wishService.initializeWishes(chatId);
         
         await this.bot.sendMessage(chatId, Messages.WELCOME);
-        await this.bot.sendMessage(chatId, 'Расскажи мне стишок, чтобы я мог продолжить! ⤵️');
+        await this.bot.sendMessage(chatId, Messages.ASK_POEM);
     }
 
     async handleWishes(chatId, username, text, message) {
@@ -44,10 +40,7 @@ class CommandHandler {
             const wishes = await this.wishService.getAllWishes(chatId);
             
             if (!wishes || !await this.wishService.hasWishes(chatId)) {
-                await this.bot.sendMessage(
-                    chatId,
-                    'Пока что ты ничего не просил у Дедушки Мороза, но у тебя еще есть время успеть! Напиши /start'
-                );
+                await this.bot.sendMessage(chatId, Messages.NO_WISHES_YET);
                 return;
             }
             
@@ -58,7 +51,7 @@ class CommandHandler {
             
         } catch (error) {
             console.error('Error in handleWishes:', error);
-            await this.bot.sendMessage(chatId, 'Произошла ошибка. Попробуй позже.');
+            await this.bot.sendMessage(chatId, Messages.ERROR_MAGIC);
         }
     }
 
@@ -132,14 +125,7 @@ class CommandHandler {
     }
 
     async handleInfo(chatId, username, text, message) {
-        await this.bot.sendMessage(
-            chatId,
-            `Здесь ты можешь написать о своих желаниях Деду Морозу. Иногда чудеса случаются, помни об этом 😉\n\n` +
-            `<b>Список твоих желаний: /wishes</b>\n\n` +
-            `Автор: @cape0town\n` +
-            `Этот бот - проект с открытым исходным кодом на NodeJS\n` +
-            `https://github.com/mickeybroud/moroz-wishlist-bot`
-        );
+        await this.bot.sendMessage(chatId, Messages.INFO);
     }
 
     async handleAdmin(chatId, username, text, message) {

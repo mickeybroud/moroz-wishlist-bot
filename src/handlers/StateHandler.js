@@ -1,6 +1,7 @@
 import UserService from '../services/UserService.js';
 import WishService from '../services/WishService.js';
 import ValidationService from '../services/ValidationService.js';
+import Messages from '../utils/Messages.js';
 
 class StateHandler {
     constructor(db, bot) {
@@ -16,7 +17,7 @@ class StateHandler {
             const state = await this.wishService.getUserState(chatId);
             if (state && (state.startsWith('talk_waiting_') || state.startsWith('changing_wish_'))) {
                 await this.wishService.resetUserState(chatId);
-                await this.bot.sendMessage(chatId, '❌ Действие отменено.');
+                await this.bot.sendMessage(chatId, Messages.ACTION_CANCELLED);
                 return;
             }
         }
@@ -51,7 +52,7 @@ class StateHandler {
         const wishNumber = parseInt(match[1]);
 
         if (![1, 2, 3].includes(wishNumber)) {
-            await this.bot.sendMessage(chatId, '⚠️ Некорректный номер желания.');
+            await this.bot.sendMessage(chatId, Messages.WISH_NUMBER_INVALID);
             return;
         }
 
@@ -61,27 +62,21 @@ class StateHandler {
 
         await this.notifyAdminsAboutWishChange(username, oldWish, text);
 
-        await this.bot.sendMessage(chatId, '✅ Хорошо, я учел твое новое желание!');
+        await this.bot.sendMessage(chatId, Messages.WISH_CHANGED);
 
         await this.wishService.resetUserState(chatId);
     }
 
     async handlePoemInput(chatId, text) {
         if (!this.validator.isPoem(text)) {
-            await this.bot.sendMessage(
-                chatId,
-                'Это совсем не похоже на стих, давай попробуем еще раз ⤵️'
-            );
+            await this.bot.sendMessage(chatId, Messages.POEM_INVALID);
             return;
         }
 
         await this.wishService.savePoem(chatId, text);
         await this.wishService.setUserState(chatId, 'waiting_for_wish1');
 
-        await this.bot.sendMessage(
-            chatId,
-            'Какое твое первое желание? (Пожалуйста, используй любой сервис для сокращения длинной ссылки) ⤵️'
-        );
+        await this.bot.sendMessage(chatId, Messages.ASK_WISH_1);
     }
 
     async handleWishInput(chatId, text, wishNumber) {
@@ -94,10 +89,9 @@ class StateHandler {
         };
 
         const messages = {
-            1: 'Какое твое второе желание? ⤵️',
-            2: 'Какое твое третье желание? ⤵️',
-            3: '🎅 Дедушка подумает над твоими желаниями и может быть, свершится магия и ты получишь один из подарков!\n\n' +
-               'P.S. Посмотреть свои желания и поменять их ты можешь командой /wishes'
+            1: Messages.ASK_WISH_2,
+            2: Messages.ASK_WISH_3,
+            3: Messages.WISHES_COLLECTED
         };
 
         await this.wishService.setUserState(chatId, nextStates[wishNumber]);

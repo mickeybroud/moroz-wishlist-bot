@@ -1,3 +1,5 @@
+import Messages from '../utils/Messages.js';
+
 class WishService {
     constructor(db) {
         this.db = db;
@@ -18,9 +20,12 @@ class WishService {
     }
 
     async setUserState(chatId, state) {
+        // Upsert: у администратора может не быть строки в wishes (после очистки
+        // базы её нет ни у кого), а состояния рассылок /talk и /talkall хранятся там же.
         await this.db.query(
-            'UPDATE wishes SET state = ? WHERE chat_id = ?',
-            [state, chatId]
+            `INSERT INTO wishes (chat_id, state) VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE state = VALUES(state)`,
+            [chatId, state]
         );
     }
 
@@ -108,19 +113,19 @@ class WishService {
     }
 
     formatWishesForDisplay(wishes) {
-        let message = '🎄 <b>Твои желания:</b>\n\n';
-        message += `1️⃣ ${wishes.wish1 || 'Тут пусто'}\n`;
-        message += `2️⃣ ${wishes.wish2 || 'Тут пусто'}\n`;
-        message += `3️⃣ ${wishes.wish3 || 'Тут пусто'}\n`;
+        let message = `${Messages.WISHES_TITLE}\n\n`;
+        message += `1️⃣ ${wishes.wish1 || Messages.WISH_EMPTY}\n`;
+        message += `2️⃣ ${wishes.wish2 || Messages.WISH_EMPTY}\n`;
+        message += `3️⃣ ${wishes.wish3 || Messages.WISH_EMPTY}\n`;
         return message;
     }
 
     getChangeWishesKeyboard() {
         return {
             inline_keyboard: [
-                [{ text: '1️⃣ Поменять 1 желание', callback_data: 'change_wish_1' }],
-                [{ text: '2️⃣ Поменять 2 желание', callback_data: 'change_wish_2' }],
-                [{ text: '3️⃣ Поменять 3 желание', callback_data: 'change_wish_3' }]
+                [{ text: Messages.changeWishButton(1), callback_data: 'change_wish_1' }],
+                [{ text: Messages.changeWishButton(2), callback_data: 'change_wish_2' }],
+                [{ text: Messages.changeWishButton(3), callback_data: 'change_wish_3' }]
             ]
         };
     }

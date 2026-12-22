@@ -1,5 +1,6 @@
 import UserService from '../services/UserService.js';
 import logger from '../utils/Logger.js';
+import Messages from '../utils/Messages.js';
 
 class AuthMiddleware {
     constructor(db, bot) {
@@ -10,11 +11,7 @@ class AuthMiddleware {
 
     async handle(chatId, username, text) {
         if (!username) {
-            await this.bot.sendMessage(
-                chatId,
-                '⚠️ Для работы с ботом необходимо установить username в настройках Telegram.\n\n' +
-                'Откройте: *Настройки → Редактировать профиль → Имя пользователя*'
-            );
+            await this.bot.sendMessage(chatId, Messages.NO_USERNAME);
             return false;
         }
 
@@ -45,7 +42,7 @@ class AuthMiddleware {
 
         } catch (error) {
             logger.error('Error registering user:', error);
-            await this.bot.sendMessage(chatId, '⚠️ Ошибка при регистрации. Попробуйте позже.');
+            await this.bot.sendMessage(chatId, Messages.REGISTRATION_ERROR);
         }
     }
 }
