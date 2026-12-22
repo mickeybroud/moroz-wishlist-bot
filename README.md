@@ -27,7 +27,6 @@ Telegram-бот для сбора новогодних желаний сотру
 ## 🚀 Технологии
 
 - **Node.js 18+** - серверная платформа
-- **Express** - веб-фреймворк для webhook
 - **MySQL** - база данных
 - **node-telegram-bot-api** - библиотека для Telegram API
 - **Winston** - логирование
@@ -40,7 +39,6 @@ Telegram-бот для сбора новогодних желаний сотру
 - Node.js 18 или выше
 - MySQL 5.7+ или MariaDB 10.3+
 - Telegram Bot Token (получить у [@BotFather](https://t.me/BotFather))
-- HTTPS домен (для webhook)
 
 ### Шаг 1: Клонирование репозитория
 
@@ -85,11 +83,6 @@ nano .env
 # Telegram Bot
 BOT_TOKEN=your_bot_token_here
 
-# Webhook
-WEBHOOK_URL=https://your-domain.com
-WEBHOOK_SECRET=random-secret-key
-WEBHOOK_SECRET_TOKEN=another-random-token
-
 # Database
 DB_HOST=localhost
 DB_PORT=3306
@@ -99,20 +92,21 @@ DB_PASSWORD=
 
 # Environment
 NODE_ENV=production
-PORT=3000
 
 # Logging
 LOG_LEVEL=info
 
-# Path
-ENV_PATH=/home/dev/moroz-wishlist-bot/.env
+# Path (необязательно: по умолчанию .env берётся рядом с index.js)
+# ENV_PATH=/home/dev/moroz-wishlist-bot/.env
 ```
 
-### Шаг 5: Настройка webhook
+### Шаг 5: Как бот получает сообщения
 
-Бот автоматически установит webhook при запуске. Убедитесь, что:
-- У вас есть HTTPS домен
-- Nginx настроен на проксирование на порт 3000
+Бот работает через **long polling**: он сам периодически опрашивает Telegram. Домен, HTTPS и
+nginx не нужны. При старте бот автоматически снимает старый webhook, если он был установлен.
+
+Важно: с одним токеном должен работать только один экземпляр бота. Если запустить два,
+Telegram вернёт ошибку 409 (Conflict), её будет видно в логах.
 
 ### Шаг 6: Запуск
 
@@ -126,8 +120,8 @@ npm run dev
 # Установка PM2
 npm install -g pm2
 
-# Запуск
-pm2 start index.js --name moroz-wishlist-bot
+# Запуск (из папки проекта; конфиг сам определяет путь к проекту)
+pm2 start ecosystem.config.cjs
 
 # Автозапуск при перезагрузке
 pm2 startup
@@ -186,7 +180,7 @@ moroz-wishlist-bot/
 
 - ✅ Prepared Statements для защиты от SQL-инъекций
 - ✅ Whitelist для динамических запросов
-- ✅ Секретный путь webhook
+- ✅ Только исходящие соединения (нет открытого порта, нет webhook)
 - ✅ Валидация всех входных данных
 - ✅ Система прав доступа
 - ✅ Защита добавления в группы (только админы)
@@ -240,12 +234,29 @@ tail -f logs/combined.log
 4. **Push:** `git push`
 5. **Production:** `cd /var/www/moroz-wishlist-bot && git pull && pm2 restart`
 
+## 🔄 Новый сезон: архив и очистка данных
+
+Чтобы начать сбор желаний «с нуля», сохранив данные прошлого года:
+
+```bash
+pm2 stop moroz-wishlist-bot
+./scripts/backup-db.sh                       # полный дамп в backups/ (страховка)
+mysql -u USER -p DB_NAME < migrations/2026-12_archive_season_2025.sql
+pm2 start ecosystem.config.cjs
+```
+
+Скрипт копирует `users`, `wishes`, `command_logs` в `*_2025`, затем очищает рабочие таблицы.
+Остаются администраторы и список групп (`bot_chats`), заблокированные пользователи удаляются.
+Повторный запуск безопасно останавливается с ошибкой, архив не перезаписывается.
+В следующем году скопируйте файл миграции и замените суффикс `_2025` на нужный.
+
 ## 🐛 Troubleshooting
 
 ### Бот не отвечает:
 ```bash
-# Проверьте webhook
+# Убедитесь, что не висит старый webhook и нет второго экземпляра бота
 curl "https://api.telegram.org/bot<TOKEN>/getWebhookInfo"
+pm2 list
 
 # Проверьте логи
 pm2 logs moroz-wishlist-bot
@@ -267,7 +278,7 @@ pm2 restart moroz-wishlist-bot
 
 # Полный перезапуск
 pm2 delete moroz-wishlist-bot
-pm2 start index.js --name moroz-wishlist-bot
+pm2 start ecosystem.config.cjs
 pm2 save
 ```
 
