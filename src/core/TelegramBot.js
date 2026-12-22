@@ -5,10 +5,34 @@ class TelegramBot {
     constructor(token, options = {}) {
         // Polling запускаем вручную методом startPolling(), после того как
         // снят старый webhook и настроен обработчик обновлений.
+        // По умолчанию ходим в Telegram только по IPv4: на многих серверах IPv6 не
+        // настроен, и Node пытается подключиться по обоим протоколам и падает с
+        // "EFATAL: AggregateError". TELEGRAM_IP_FAMILY=0 вернёт автовыбор, 6 включит IPv6.
+        const family = Number.parseInt(process.env.TELEGRAM_IP_FAMILY ?? '4', 10);
+        const ipFamily = [0, 4, 6].includes(family) ? family : 4;
+
         this.bot = new TelegramBotAPI(token, {
             polling: false,
+            request: {
+                agentOptions: { keepAlive: true, ...(ipFamily ? { family: ipFamily } : {}) }
+            },
             ...options
         });
+
+        this.lastPollingErrorAt = 0;
+        this.suppressedPollingErrors = 0;
+    }
+
+    // Человекочитаемое описание сетевой ошибки: у AggregateError сообщение пустое,
+    // настоящие причины лежат внутри (код, адрес, порт).
+    describeError(error) {
+        const cause = error?.cause ?? error;
+        const parts = [error?.message || String(error)];
+        const inner = cause?.errors ?? (cause?.code ? [cause] : []);
+        for (const e of inner) {
+            parts.push([e.code, e.syscall, e.address && `${e.address}:${e.port}`].filter(Boolean).join(' '));
+        }
+        return parts.filter(Boolean).join(' | ');
     }
 
     /**
@@ -31,7 +55,18 @@ class TelegramBot {
                     'или установлен webhook. Остановите другой процесс.'
                 );
             } else {
-                logger.error('Polling error:', error?.message || error);
+                // Не чаще раза в 30 секунд, иначе при обрыве связи лог забивается за минуты
+                const now = Date.now();
+                if (now - this.lastPollingErrorAt < 30000) {
+                    this.suppressedPollingErrors++;
+                    return;
+                }
+                const repeats = this.suppressedPollingErrors
+                    ? ` (ещё ${this.suppressedPollingErrors} таких же ошибок за последние секунды)`
+                    : '';
+                this.lastPollingErrorAt = now;
+                this.suppressedPollingErrors = 0;
+                logger.error(`Polling error: ${this.describeError(error)}${repeats}`);
             }
         });
 
