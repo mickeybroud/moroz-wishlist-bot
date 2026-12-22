@@ -1,10 +1,15 @@
 import dotenv from 'dotenv';
 
-dotenv.config({ 
-    path: process.env.ENV_PATH || '/home/dev/moroz-wishlist-bot/.env' 
+import { fileURLToPath } from 'url';
+import path from 'path';
+
+// .env ищем рядом с index.js, если ENV_PATH не задан
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+dotenv.config({
+    path: process.env.ENV_PATH || path.join(__dirname, '.env')
 });
 
-import express from 'express';
 import getConfig from './src/config/config.js';
 import TelegramBot from './src/core/TelegramBot.js';
 import Database from './src/core/Database.js';
@@ -13,19 +18,18 @@ import CommandHandler from './src/handlers/CommandHandler.js';
 import StateHandler from './src/handlers/StateHandler.js';
 import { AuthMiddleware, SecurityMiddleware } from './src/middleware/index.js';
 import logger from './src/utils/Logger.js';
+import Messages from './src/utils/Messages.js';
 
 class SantaBot {
     constructor() {
-        this.app = express();
         this.bot = null;
         this.db = null;
         this.router = null;
-        this.webhookPath = `/bot/${process.env.WEBHOOK_SECRET}`;
     }
 
     async init() {
         try {
-            logger.info('🎅 Starting Santa Bot with Webhook...');
+            logger.info('🎅 Starting Santa Bot (long polling)...');
 
             const config = getConfig();
             config.validate();
@@ -37,54 +41,20 @@ class SantaBot {
             this.bot = new TelegramBot(process.env.BOT_TOKEN, { polling: false });
             logger.info('✅ Telegram Bot initialized');
 
-            this.setupExpress();
-
             this.setupRouter();
 
-            const port = process.env.PORT || 3000;
-            this.app.listen(port, () => {
-                logger.info(`🚀 Server running on port ${port}`);
-                logger.info(`📝 Webhook path: ${this.webhookPath}`);
-                logger.info(`📝 Environment: ${process.env.NODE_ENV || 'development'}`);
-            });
-
+            // Если раньше был установлен webhook, Telegram не отдаст обновления
+            // через polling. Поэтому снимаем его перед стартом.
             await this.bot.deleteWebhook();
-            await this.setupWebhook();
+
+            await this.bot.startPolling((update) => this.handleUpdate(update));
+            logger.info('🚀 Polling started');
+            logger.info(`📝 Environment: ${process.env.NODE_ENV || 'development'}`);
 
         } catch (error) {
             logger.error('Failed to initialize bot:', error);
             process.exit(1);
         }
-    }
-
-    setupExpress() {
-
-        this.app.use((req, res, next) => {
-            logger.info(`📥 ${req.method} ${req.originalUrl}`);
-            next();
-        });
-
-        this.app.use(express.json());
-
-        this.app.post(this.webhookPath, async (req, res) => {
-            try {
-                const update = req.body;
-                res.sendStatus(200);
-                await this.handleUpdate(update);
-                
-            } catch (error) {
-                logger.error('Error processing webhook:', error);
-                res.sendStatus(500);
-            }
-        });
-
-        this.app.get('/health', (req, res) => {
-            res.json({ status: 'ok', uptime: process.uptime() });
-        });
-
-        this.app.use((req, res) => {
-            res.status(404).send('Not Found');
-        });
     }
 
     setupRouter() {
@@ -160,10 +130,7 @@ class SantaBot {
             logger.error('Error processing update:', error);
             
             if (update?.message?.chat?.id) {
-                await this.bot.sendMessage(
-                    update.message.chat.id,
-                    '⚠️ Произошла внутренняя ошибка. Администраторы уведомлены.'
-                );
+                await this.bot.sendMessage(update.message.chat.id, Messages.ERROR_INTERNAL);
             }
         }
     }
@@ -395,7 +362,7 @@ class SantaBot {
             const wishService = new WishService(this.db);
             
             await this.bot.deleteMessage(chatId, messageId);
-            await this.bot.sendMessage(chatId, `Введите новое желание для позиции ${wishNumber}:`);
+            await this.bot.sendMessage(chatId, Messages.changeWishPrompt(wishNumber));
             await wishService.setUserState(chatId, `changing_wish_${wishNumber}`);
         }
     }
@@ -525,11 +492,7 @@ class SantaBot {
             
             logger.info(`Bot added to chat: ${chat.title} (${chat.id}) by admin @${addedByUser.username}`);
 
-            await this.bot.sendMessage(
-                chat.id,
-                `🎅 Привет! Я Дед Мороз.\n\n` +
-                `Скоро придёт Новый год и я принимаю ваши пожелания теперь в электронном формате. Пишите мне лично в сообщения и возможно чудо случится!`
-            );
+            await this.bot.sendMessage(chat.id, Messages.GROUP_GREETING);
 
             await this.bot.sendMessage(
                 addedByUser.id,
@@ -542,35 +505,11 @@ class SantaBot {
         }
     }
 
-    async setupWebhook() {
-        try {
-            const webhookUrl = `${process.env.WEBHOOK_URL}${this.webhookPath}`;
-            
-            logger.info(`Setting webhook: ${webhookUrl}`);
-            
-            const result = await this.bot.setWebhook(webhookUrl, {
-                secret_token: process.env.WEBHOOK_SECRET_TOKEN
-            });
-            
-            if (result) {
-                logger.info('✅ Webhook set successfully');
-                
-                const info = await this.bot.getWebhookInfo();
-                logger.info('Webhook info:', info);
-            } else {
-                logger.error('❌ Failed to set webhook');
-            }
-            
-        } catch (error) {
-            logger.error('Error setting webhook:', error);
-        }
-    }
-
     async shutdown() {
         logger.info('Shutting down Santa Bot...');
         
         if (this.bot) {
-            await this.bot.deleteWebhook();
+            await this.bot.stopPolling();
         }
         
         if (this.db) {

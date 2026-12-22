@@ -1,4 +1,5 @@
 import logger from '../utils/Logger.js';
+import Messages from '../utils/Messages.js';
 
 class Router {
     constructor(db, bot) {
@@ -57,7 +58,7 @@ class Router {
 
         } catch (error) {
             logger.error(`Command execution error [${command}]:`, error);
-            await this.bot.sendMessage(chatId, '⚠️ Ошибка выполнения команды.');
+            await this.bot.sendMessage(chatId, Messages.ERROR_COMMAND);
         }
     }
 

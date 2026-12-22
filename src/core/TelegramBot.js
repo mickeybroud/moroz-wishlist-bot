@@ -3,41 +3,89 @@ import logger from '../utils/Logger.js';
 
 class TelegramBot {
     constructor(token, options = {}) {
+        // Polling запускаем вручную методом startPolling(), после того как
+        // снят старый webhook и настроен обработчик обновлений.
+        // По умолчанию ходим в Telegram только по IPv4: на многих серверах IPv6 не
+        // настроен, и Node пытается подключиться по обоим протоколам и падает с
+        // "EFATAL: AggregateError". TELEGRAM_IP_FAMILY=0 вернёт автовыбор, 6 включит IPv6.
+        const family = Number.parseInt(process.env.TELEGRAM_IP_FAMILY ?? '4', 10);
+        const ipFamily = [0, 4, 6].includes(family) ? family : 4;
+
         this.bot = new TelegramBotAPI(token, {
             polling: false,
+            request: {
+                agentOptions: { keepAlive: true, ...(ipFamily ? { family: ipFamily } : {}) }
+            },
             ...options
+        });
+
+        this.lastPollingErrorAt = 0;
+        this.suppressedPollingErrors = 0;
+    }
+
+    // Человекочитаемое описание сетевой ошибки: у AggregateError сообщение пустое,
+    // настоящие причины лежат внутри (код, адрес, порт).
+    describeError(error) {
+        const cause = error?.cause ?? error;
+        const parts = [error?.message || String(error)];
+        const inner = cause?.errors ?? (cause?.code ? [cause] : []);
+        for (const e of inner) {
+            parts.push([e.code, e.syscall, e.address && `${e.address}:${e.port}`].filter(Boolean).join(' '));
+        }
+        return parts.filter(Boolean).join(' | ');
+    }
+
+    /**
+     * Запуск long polling.
+     * @param {(update: object) => void} onUpdate - обработчик каждого обновления целиком
+     */
+    async startPolling(onUpdate) {
+        // Все обновления (сообщения, нажатия кнопок, my_chat_member)
+        // отдаём одному обработчику, как раньше отдавал webhook.
+        this.bot.processUpdate = (update) => {
+            Promise.resolve(onUpdate(update)).catch((error) => {
+                logger.error('Error processing update:', error);
+            });
+        };
+
+        this.bot.on('polling_error', (error) => {
+            if (error?.code === 'ETELEGRAM' && /409/.test(error.message)) {
+                logger.error(
+                    'Polling conflict (409): с этим токеном уже работает другой экземпляр бота ' +
+                    'или установлен webhook. Остановите другой процесс.'
+                );
+            } else {
+                // Не чаще раза в 30 секунд, иначе при обрыве связи лог забивается за минуты
+                const now = Date.now();
+                if (now - this.lastPollingErrorAt < 30000) {
+                    this.suppressedPollingErrors++;
+                    return;
+                }
+                const repeats = this.suppressedPollingErrors
+                    ? ` (ещё ${this.suppressedPollingErrors} таких же ошибок за последние секунды)`
+                    : '';
+                this.lastPollingErrorAt = now;
+                this.suppressedPollingErrors = 0;
+                logger.error(`Polling error: ${this.describeError(error)}${repeats}`);
+            }
+        });
+
+        await this.bot.startPolling({
+            polling: {
+                interval: 300,
+                params: {
+                    timeout: 30,
+                    allowed_updates: ['message', 'callback_query', 'my_chat_member']
+                }
+            }
         });
     }
 
-    async setWebhook(url, secretToken) {
+    async stopPolling() {
         try {
-            const options = {
-                url: url,
-                drop_pending_updates: true
-            };
-            
-            if (secretToken) {
-                options.secret_token = secretToken;
-            }
-            
-            const result = await this.bot.setWebHook(url, {
-                secret_token: secretToken,
-                drop_pending_updates: true
-            });
-            
-            return result;
+            await this.bot.stopPolling();
         } catch (error) {
-            logger.error('Failed to set webhook:', error);
-            return false;
-        }
-    }
-
-    async getWebhookInfo() {
-        try {
-            return await this.bot.getWebHookInfo();
-        } catch (error) {
-            logger.error('Failed to get webhook info:', error);
-            return null;
+            logger.error('Failed to stop polling:', error);
         }
     }
 
